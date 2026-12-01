@@ -45,11 +45,20 @@ const PayslipPreview = ({ payslipData, onBack }) => {
     setSendingEmail(true);
     try {
       const pdfBase64 = await generatePayslipPdfBase64(viewModel);
-      const fileName = `Payslip_${(employeeDetails.name || "Employee").replace(/\s+/g, "_")}_${(employeeDetails.month || "").replace(/\s+/g, "_")}.pdf`;
+      const employeeName = employeeDetails.name || 'Employee';
+      const monthLabel = employeeDetails.month || 'Selected Month';
+      const fileName = `Payslip_${employeeName.replace(/\s+/g, "_")}_${monthLabel.replace(/\s+/g, "_")}.pdf`;
       await sendDocumentEmailApi({
         toEmail: recipientEmail.trim(),
-        subject: `Payslip for ${employeeDetails.month || 'Selected Month'} - ${employeeDetails.name || 'Employee'}`,
-        text: `Dear ${employeeDetails.name || 'Employee'},\n\nPlease find attached your Payslip for ${employeeDetails.month || 'the selected month'}.\n\nIf you have any questions, please contact HR.\n\nRegards,\nAdmin Team\nUrbancode Edutech Solutions Pvt. Ltd.`,
+        subject: `Payslip for ${monthLabel} – ${employeeName}`,
+        text: `Dear ${employeeName},\n\nPlease find attached your payslip for ${monthLabel}.\n\nKindly review the details in the attached document.\n\nIf you have any questions or notice any discrepancy, please contact the HR Team for assistance.\n\nBest regards,\nHR / Admin Team\nUrbancode Edutech Solutions Pvt. Ltd.`,
+        html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.65;max-width:640px;margin:0 auto;padding:24px;">
+  <p style="margin:0 0 14px;">Dear <strong>${employeeName}</strong>,</p>
+  <p style="margin:0 0 14px;">Please find attached your payslip for <strong>${monthLabel}</strong>.</p>
+  <p style="margin:0 0 14px;">Kindly review the details in the attached document.</p>
+  <p style="margin:0 0 22px;">If you have any questions or notice any discrepancy, please contact the HR Team for assistance.</p>
+  <p style="margin:0;">Best regards,<br/><strong>HR / Admin Team</strong><br/>Urbancode Edutech Solutions Pvt. Ltd.</p>
+</div>`,
         pdfBase64,
         filename: fileName,
       });

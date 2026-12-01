@@ -21,15 +21,6 @@ const formatWhen = (value) => {
   }
 };
 
-/** Keep only items whose date falls in the current calendar month. */
-const isInCurrentMonth = (value) => {
-  if (!value) return false;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-};
-
 const TopNavbar = () => {
   const navigate = useNavigate();
   const [adminName, setAdminName] = useState('Admin');
@@ -50,18 +41,11 @@ const TopNavbar = () => {
         axios.get(API_ENDPOINTS.pendingUsers, { headers }).catch(() => ({ data: [] })),
         axios.get(API_ENDPOINTS.getAllLeaves, { headers }).catch(() => ({ data: [] })),
       ]);
-      const users = (Array.isArray(usersRes.data) ? usersRes.data : []).filter((u) => {
-        const when = u.createdAt || u.registeredAt || u.updatedAt;
-        // No timestamp → still show (needs approval); otherwise current month only
-        return !when || isInCurrentMonth(when);
-      });
-      // Pending leave only, and only for the current month
+      // Show all pending registrations / leaves regardless of apply month
+      const users = Array.isArray(usersRes.data) ? usersRes.data : [];
       const leaves = (Array.isArray(leavesRes.data) ? leavesRes.data : []).filter((l) => {
         const status = String(l.status || '').trim().toLowerCase();
-        const isPending = status === 'pending' || status === '';
-        if (!isPending) return false;
-        const when = l.createdAt || l.fromDate || l.appliedAt || l.updatedAt;
-        return !when || isInCurrentMonth(when);
+        return status === 'pending' || status === '';
       });
       setPendingUsers(users);
       setPendingLeaves(leaves);

@@ -1068,12 +1068,22 @@ const OfferLetters = ({
         toast.error('Could not generate PDF for email.');
         return;
       }
+      const candidateName = form.candidateName || 'Candidate';
+      const companyName = form.company || 'Urbancode Edutech Solutions Pvt. Ltd.';
       await sendDocumentEmailApi({
         toEmail: form.email.trim(),
-        subject: `Offer Letter - ${form.candidateName || 'Candidate'}`,
-        text: `Dear ${form.candidateName || 'Candidate'},\n\nPlease find attached your Offer Letter from ${form.company || 'Urbancode Edutech Solutions Pvt. Ltd.'}.\n\nIf you have any questions, please feel free to contact us.\n\nRegards,\nAdmin Team\nUrbancode Edutech Solutions Pvt. Ltd.`,
+        subject: `Offer Letter – ${candidateName}`,
+        text: `Dear ${candidateName},\n\nPlease find attached your Offer Letter from ${companyName} for your review.\n\nKindly go through the details mentioned in the letter.\n\nIf you have any questions or require further clarification, please feel free to contact the HR / Admin Team.\n\nWe look forward to having you as part of our team.\n\nBest regards,\nAdmin Team\nUrbancode Edutech Solutions Pvt. Ltd.`,
+        html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.65;max-width:640px;margin:0 auto;padding:24px;">
+  <p style="margin:0 0 14px;">Dear <strong>${candidateName}</strong>,</p>
+  <p style="margin:0 0 14px;">Please find attached your Offer Letter from <strong>${companyName}</strong> for your review.</p>
+  <p style="margin:0 0 14px;">Kindly go through the details mentioned in the letter.</p>
+  <p style="margin:0 0 14px;">If you have any questions or require further clarification, please feel free to contact the HR / Admin Team.</p>
+  <p style="margin:0 0 22px;">We look forward to having you as part of our team.</p>
+  <p style="margin:0;">Best regards,<br/><strong>Admin Team</strong><br/>Urbancode Edutech Solutions Pvt. Ltd.</p>
+</div>`,
         pdfBytes: bytes,
-        filename: `${form.candidateName || 'offer-letter'}.pdf`,
+        filename: `${candidateName || 'offer-letter'}.pdf`,
       });
       toast.success(`Offer Letter sent successfully to ${form.email.trim()}`);
     } catch (err) {

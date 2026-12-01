@@ -161,7 +161,7 @@
 
 @media (min-width: 640px) {
   .att-stats {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
   }
 }
 
@@ -187,6 +187,10 @@
   border-color: #f59e0b;
 }
 .att-stat-card:nth-child(4) {
+  background: #f3e8ff;
+  border-color: #a855f7;
+}
+.att-stat-card:nth-child(5) {
   background: #e6f5f3;
   border-color: #159c8e;
 }
@@ -215,6 +219,7 @@
 .att-stat-green { color: #15803d; }
 .att-stat-red { color: #b91c1c; }
 .att-stat-orange { color: #c2410c; }
+.att-stat-purple { color: #7e22ce; }
 .att-stat-blue { color: #0f7a6e; }
 
 /* Quick actions */

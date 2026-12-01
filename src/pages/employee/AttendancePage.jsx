@@ -21,6 +21,7 @@ import {
   FiDownload,
   FiEye,
   FiTrash2,
+  FiAlertCircle,
 } from "react-icons/fi";
 
 import { API_ENDPOINTS, logoutUser } from "../../utils/api";
@@ -58,6 +59,7 @@ import CameraView from "../../components/attendance/CameraView";
 import { compressImage } from "../../components/attendance/utils";
 import { appendAttendanceImage } from "../../utils/attendanceImage";
 import { resolveOfficeFromLocation } from "../../utils/officeLocations";
+import { isForgotPunchLeaveType } from "../../utils/leaveTypes";
 
 function AttendancePage() {
   const navigate = useNavigate();
@@ -85,6 +87,7 @@ function AttendancePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [comment, setComment] = useState('');
   const [holidays, setHolidays] = useState([]);
+  const [myLeaves, setMyLeaves] = useState([]);
   const [attendanceLocked, setAttendanceLocked] = useState(false);
   const [lockMessage, setLockMessage] = useState("");
   const [showProfileIncompleteModal, setShowProfileIncompleteModal] = useState(false);
@@ -123,6 +126,7 @@ function AttendancePage() {
         fetchAttendance(),
         fetchHolidays(),
         fetchWeeklySchedule(),
+        fetchMyLeaves(),
       ]);
       if (!cancelled) setAttendanceReady(true);
     })();
@@ -178,6 +182,26 @@ function AttendancePage() {
       } catch {
         setHolidays([]);
       }
+    }
+  };
+
+  const fetchMyLeaves = async () => {
+    if (!isSelf) {
+      setMyLeaves([]);
+      return;
+    }
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setMyLeaves([]);
+      return;
+    }
+    try {
+      const res = await axios.get(API_ENDPOINTS.getMyLeaves, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setMyLeaves(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setMyLeaves([]);
     }
   };
 
@@ -784,8 +808,27 @@ holidays.forEach((h) => {
   }
 });
 
-// Absent / Leaves = past working days (before today) with no check-in.
-// Sunday = office weekly off — never counted as Leaves. Saturday is a working day.
+// Approved "Forgot Check-In/Out" days in current month (count as Present in reports).
+const forgotPunchDateKeys = new Set();
+(myLeaves || []).forEach((leave) => {
+  if ((leave.status || "").toLowerCase() !== "approved") return;
+  if (!isForgotPunchLeaveType(leave.leaveType)) return;
+  const from = new Date(leave.fromDate);
+  const to = new Date(leave.toDate || leave.fromDate);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return;
+  const cursor = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const end = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+  while (cursor <= end) {
+    if (cursor.getFullYear() === currentYear && cursor.getMonth() === currentMonth) {
+      forgotPunchDateKeys.add(cursor.toDateString());
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+});
+const forgotCheckInDays = forgotPunchDateKeys.size;
+
+// Absent = past working days (before today) with no check-in and no forgot-punch approval.
+// Sunday = office weekly off — never counted as Absent. Saturday is a working day.
 let absentDays = 0;
 for (let d = 1; d < totalDaysInCurrentMonth; d++) {
   const date = new Date(currentYear, currentMonth, d);
@@ -793,6 +836,7 @@ for (let d = 1; d < totalDaysInCurrentMonth; d++) {
   if (day === 0) continue; // Sunday office leave
   if (holidayDaysInCurrentMonth.has(d)) continue;
   const key = date.toDateString();
+  if (forgotPunchDateKeys.has(key)) continue;
   if (!currentMonthAttendance[key]?.checkin) {
     absentDays++;
   }
@@ -826,6 +870,11 @@ const remainingWorkingDays = Math.max(0, totalWorkingDays - presentDays);
           <span className="att-stat-icon att-stat-orange"><FiClock /></span>
           <span className="att-stat-value att-stat-orange">{partialAttendanceDays}</span>
           <span className="att-stat-label">Partial</span>
+        </div>
+        <div className="att-stat-card">
+          <span className="att-stat-icon att-stat-purple"><FiAlertCircle /></span>
+          <span className="att-stat-value att-stat-purple">{forgotCheckInDays}</span>
+          <span className="att-stat-label">Forgot Check-in</span>
         </div>
         <div className="att-stat-card">
           <span className="att-stat-icon att-stat-blue"><FiBarChart2 /></span>

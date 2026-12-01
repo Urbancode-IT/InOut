@@ -712,7 +712,9 @@ const Report = () => {
           status = getHolidayName(dateObj) || 'Holiday';
         } else if (approvedLeave) {
           status = `Leave (${approvedLeave.leaveType || 'Approved'})`;
-        } else if (forgotPunch || checkIn) {
+        } else if (forgotPunch) {
+          status = 'Forgot Check-in';
+        } else if (checkIn) {
           status =
             checkIn && !isPhysicalOfficePresent(checkIn.officeName) ? 'WFH' : 'Present';
         } else if (isOfficeLeaveDay(dateObj, scheduled)) {
@@ -1198,8 +1200,8 @@ const Report = () => {
                                     status = `Leave (${approvedLeave.leaveType || 'Approved'})`;
                                     statusColor = "info";
                                   } else if (forgotPunch) {
-                                    status = "Present";
-                                    statusColor = "success";
+                                    status = "Forgot Check-in";
+                                    statusColor = "warning";
                                   } else if (checkIn && checkOut) {
                                     isWFH = checkIn.officeName && !isPhysicalOfficePresent(checkIn.officeName);
 
@@ -1302,7 +1304,7 @@ const Report = () => {
                                           : approvedLeave
                                             ? `Leave (${approvedLeave.leaveType || 'Approved'})`
                                             : forgotPunch
-                                              ? 'Present (Forgot punch)'
+                                              ? 'Forgot Check-in'
                                               : isOfficeLeaveDay(dateObj, scheduled)
                                                 ? (dateObj.getDay() === 0 ? 'Office Leave' : 'Scheduled Leave')
                                                 : `${scheduled?.start || '09:00'} - ${scheduled?.end || '17:00'}`}
@@ -1314,10 +1316,15 @@ const Report = () => {
                                           color={statusColor}
                                           size="small"
                                           variant="outlined"
-                                          sx={{ width: '100px', justifyContent: 'left' }} // Ensure fixed width
+                                          sx={{
+                                            minWidth: status === 'Forgot Check-in' ? '130px' : '100px',
+                                            justifyContent: 'left',
+                                          }}
                                           icon={
                                             status === "Remote" ? (
                                               <WFHIcon size={16} />
+                                            ) : status === "Forgot Check-in" ? (
+                                              <LeaveIcon size={16} />
                                             ) : status === "Present" ? (
                                               <PresentIcon size={16} />
                                             ) : status === "Absent" ? (
