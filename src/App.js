@@ -8,6 +8,8 @@ import DashSavi from './pages/Dashboard';
 // Public Pages
 import Login from './components/Login';
 import Register from './components/Register';
+import DownloadApp from './pages/DownloadApp';
+import PrivacyPolicy from './pages/PrivacyPolicy';
 
 // Admin Pages
 import Dashboard from './pages/admin/Dashboard';
@@ -82,6 +84,8 @@ function App() {
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/download" element={<DownloadApp />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/accept-offer/:token" element={<AcceptOffer />} />
         <Route path="/attendance" element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
         <Route path="/attendance/:userId" element={<AttendancePage />} />
