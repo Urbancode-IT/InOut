@@ -313,7 +313,8 @@ export default function ProfileCard() {
         headers: {
           Authorization: `Bearer ${token}`,
         },
-        timeout: 60000,
+        // Backend responds after local save; keep under proxy limits.
+        timeout: 90000,
       });
       const updatedCard = res.data?.aadharCard;
       setProfile((prev) => ({ ...prev, aadharCard: updatedCard }));
@@ -327,11 +328,11 @@ export default function ProfileCard() {
         err.response?.data?.msg ||
         err.response?.data?.error ||
         (status === 413
-          ? 'File too large for server. Use a JPG/PNG under 1 MB, or ask admin to raise nginx upload limit.'
+          ? 'File too large for server. Use a JPG/PNG under 2 MB, or a PDF under 5 MB.'
           : err.code === 'ECONNABORTED'
-            ? 'Upload timed out. Try a smaller JPG/PNG or PDF (max 5 MB).'
+            ? 'Upload timed out. Try a clearer JPG/PNG under 2 MB (or PDF under 5 MB).'
             : err.message === 'Network Error'
-              ? 'Network error while uploading. Check connection and try again.'
+              ? 'Upload failed before the server replied. Try a smaller JPG/PNG and retry.'
               : 'Failed to upload Aadhaar Card');
       toast.error(errMsg);
     } finally {

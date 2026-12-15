@@ -77,7 +77,7 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
         headers: {
           Authorization: `Bearer ${token}`,
         },
-        timeout: 60000,
+        timeout: 90000,
       });
       const updatedCard = res.data?.aadharCard;
       setForm((prev) => ({ ...prev, aadharCard: updatedCard }));
@@ -88,11 +88,11 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
       const errMsg =
         err.response?.data?.message ||
         (status === 413
-          ? 'File too large for server. Use a JPG/PNG under 1 MB, or ask admin to raise nginx upload limit.'
+          ? 'File too large for server. Use a JPG/PNG under 2 MB, or a PDF under 5 MB.'
           : err.code === 'ECONNABORTED'
-            ? 'Upload timed out. Try a smaller JPG/PNG or PDF (max 5 MB).'
+            ? 'Upload timed out. Try a clearer JPG/PNG under 2 MB (or PDF under 5 MB).'
             : err.message === 'Network Error'
-              ? 'Network error while uploading. Check connection and try again.'
+              ? 'Upload failed before the server replied. Try a smaller JPG/PNG and retry.'
               : 'Failed to upload Aadhaar Card');
       toast.error(errMsg);
     } finally {
