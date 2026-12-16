@@ -170,7 +170,11 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
       else onClose?.();
     } catch (err) {
       console.error(err);
-      toast.error('Error: Update failed');
+      const serverMsg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        err.response?.data?.msg;
+      toast.error(serverMsg ? `Error: ${serverMsg}` : 'Error: Update failed');
     }
   };
 
