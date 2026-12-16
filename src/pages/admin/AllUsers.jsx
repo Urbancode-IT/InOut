@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -31,6 +31,7 @@ const AllUsers = () => {
   const [pastSearch, setPastSearch] = useState('');
   const [openMenuId, setOpenMenuId] = useState(null);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const dropdownRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
@@ -84,6 +85,9 @@ const AllUsers = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     setOpenMenuId(user._id);
     setMenuAnchor({
+      triggerTop: rect.top,
+      triggerBottom: rect.bottom,
+      triggerRight: rect.right,
       top: rect.bottom + 4,
       left: Math.max(8, rect.right - 168),
     });
@@ -104,6 +108,33 @@ const AllUsers = () => {
   }, [openMenuId]);
 
   const menuUser = users.find((u) => u._id === openMenuId);
+
+  useLayoutEffect(() => {
+    if (!openMenuId || !menuAnchor || !dropdownRef.current) return;
+    const menu = dropdownRef.current;
+    const pad = 8;
+    const height = menu.offsetHeight;
+    const width = menu.offsetWidth;
+    const viewportH = window.innerHeight;
+    const viewportW = window.innerWidth;
+
+    // Prefer opening below; flip above when the row is near the bottom of the screen.
+    const spaceBelow = viewportH - menuAnchor.triggerBottom - pad;
+    const spaceAbove = menuAnchor.triggerTop - pad;
+    let top = menuAnchor.triggerBottom + 4;
+    if (height > spaceBelow && spaceAbove >= height) {
+      top = menuAnchor.triggerTop - height - 4;
+    } else if (height > spaceBelow) {
+      top = Math.max(pad, viewportH - height - pad);
+    }
+
+    let left = menuAnchor.triggerRight - width;
+    left = Math.min(Math.max(pad, left), Math.max(pad, viewportW - width - pad));
+
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+    menu.style.visibility = 'visible';
+  }, [openMenuId, menuAnchor, menuUser]);
 
   const getAuthHeaders = () => ({
     Authorization: `Bearer ${localStorage.getItem('token')}`,
@@ -508,8 +539,9 @@ const AllUsers = () => {
         <>
           <div className="uc-dropdown-backdrop" onClick={closeActionMenu} role="presentation" />
           <div
+            ref={dropdownRef}
             className="uc-actions-dropdown"
-            style={{ top: menuAnchor.top, left: menuAnchor.left }}
+            style={{ top: menuAnchor.top, left: menuAnchor.left, visibility: 'hidden' }}
             onClick={(e) => e.stopPropagation()}
             role="menu"
           >

@@ -403,6 +403,8 @@
   position: fixed;
   z-index: 1000;
   min-width: 10.5rem;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   background-color: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
