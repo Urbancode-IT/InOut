@@ -157,6 +157,40 @@ const AllUsers = () => {
     }
   };
 
+  const handleDeleteUser = async (user) => {
+    if (!user?._id) return;
+
+    const confirmed = await confirmToast({
+      title: 'Delete user?',
+      text: `${user.name} (${user.employeeId || 'no ID'}) will be permanently removed. This cannot be undone.`,
+      confirmText: 'Delete',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      setUpdating(true);
+      await axios.delete(API_ENDPOINTS.deleteUser(user._id), {
+        headers: getAuthHeaders(),
+      });
+      setUsers((prev) => {
+        const next = prev.filter((u) => u._id !== user._id);
+        _cachedUsers = next;
+        return next;
+      });
+      toast.success(`Success: ${user.name} deleted.`);
+    } catch (error) {
+      console.error('Failed to delete user:', error);
+      const apiMsg =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        error.response?.data?.msg;
+      toast.error(`Error: ${apiMsg || 'Could not delete user.'}`);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const handleUnlockAttendance = async (user) => {
     if (!user?._id) return;
 
@@ -525,6 +559,18 @@ const AllUsers = () => {
                 Unlock Attendance
               </button>
             )}
+            <button
+              type="button"
+              className="uc-dropdown-item"
+              disabled={updating}
+              style={{ color: '#dc2626' }}
+              onClick={() => {
+                closeActionMenu();
+                handleDeleteUser(menuUser);
+              }}
+            >
+              Delete
+            </button>
           </div>
         </>,
         document.body
