@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { confirmToast } from '../../utils/interactiveToast';
-import { FiLink, FiMoreVertical, FiUserPlus } from 'react-icons/fi';
+import { FiDownload, FiLink, FiMoreVertical, FiUserPlus } from 'react-icons/fi';
 import { API_ENDPOINTS } from '../../utils/api';
 import { copyRegisterLink } from '../../utils/copyRegisterLink';
 // UserCard is used on the dedicated user detail page now
@@ -272,6 +272,44 @@ const AllUsers = () => {
 
   const isPastEmployee = (user) => !user.isActive || !!user.dateOfRelieving;
 
+  const handleExportActiveEmails = () => {
+    const seen = new Set();
+    const emails = [];
+    for (const u of users || []) {
+      if (isPastEmployee(u)) continue;
+      const email = String(u.email || '').trim();
+      if (!email) continue;
+      const key = email.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      emails.push(email);
+    }
+
+    if (emails.length === 0) {
+      toast.warning('No active employee emails found to export.');
+      return;
+    }
+
+    emails.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+    const escapeCsv = (val) => {
+      const s = String(val);
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csvContent = ['Email', ...emails.map(escapeCsv)].join('\r\n') + '\r\n';
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const today = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `active-employee-emails-${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${emails.length} active employee email${emails.length === 1 ? '' : 's'} to CSV.`);
+  };
+
   const matchesPastSearch = (user) => {
     if (!pastSearch.trim()) return true;
     const q = pastSearch.trim().toLowerCase();
@@ -346,6 +384,17 @@ const AllUsers = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
         <h1 className="uc-page-title" style={{ margin: 0 }}>All Users</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="uc-btn uc-btn-outline"
+            onClick={handleExportActiveEmails}
+            title="Export active employee emails as CSV"
+            aria-label="Export Active Emails"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
+          >
+            <FiDownload size={16} strokeWidth={2.5} />
+            Export Active Emails
+          </button>
           <button
             type="button"
             className="uc-btn uc-btn-outline"
