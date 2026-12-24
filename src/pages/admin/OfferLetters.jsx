@@ -800,7 +800,14 @@ const OfferLetters = ({
         headers: { Authorization: `Bearer ${token}` },
         responseType: 'arraybuffer',
       });
-      return new Uint8Array(res.data);
+      const contentType = String(res.headers?.['content-type'] || '').toLowerCase();
+      if (contentType && !contentType.startsWith('image/')) {
+        console.warn('Company asset proxy returned non-image content-type:', contentType, url);
+        return null;
+      }
+      const bytes = new Uint8Array(res.data);
+      if (bytes.byteLength < 8) return null;
+      return bytes;
     } catch (err) {
       console.warn('Could not load company asset via proxy:', url, err?.message || err);
       return null;
@@ -1934,11 +1941,6 @@ const OfferLetters = ({
                         alt="Urbancode logo"
                         style={{ maxWidth: 140, maxHeight: 48, objectFit: 'contain', marginTop: 4 }}
                       />
-                      {!activeCompanySettings?.logoUrl && (
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          Default Urbancode logo active
-                        </Typography>
-                      )}
                     </Box>
                     <Box>
                       <Typography variant="caption" color="text.secondary" display="block">
