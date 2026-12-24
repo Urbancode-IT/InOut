@@ -46,18 +46,73 @@ async function fetchBinaryAsset(urlOrBytes) {
   return null;
 }
 
+async function convertImageBytesToPng(bytes) {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+    return null;
+  }
+  const blob = new Blob([bytes]);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Unsupported or unreadable image format'));
+      el.src = objectUrl;
+    });
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!pngBlob) return null;
+    return new Uint8Array(await pngBlob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 async function embedImageSafe(pdfDoc, rawBytes) {
   if (!rawBytes) return null;
   const bytes = ArrayBuffer.isView(rawBytes)
     ? new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength)
     : new Uint8Array(rawBytes);
   if (bytes.byteLength < 8) return null;
+
   // PNG signature: 89 50 4E 47
   const isPng =
     bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  // JPEG signature: FF D8 FF
+  const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+
   if (isPng) {
-    return pdfDoc.embedPng(bytes);
+    try {
+      return await pdfDoc.embedPng(bytes);
+    } catch {
+      // Fall through to canvas re-encoding below
+    }
   }
+  if (isJpg) {
+    try {
+      return await pdfDoc.embedJpg(bytes);
+    } catch {
+      // Fall through to canvas re-encoding below
+    }
+  }
+
+  // Convert WebP, SVG, GIF, AVIF, BMP, or non-standard PNG/JPEG to clean PNG via browser canvas
+  const convertedPng = await convertImageBytesToPng(bytes);
+  if (convertedPng) {
+    return pdfDoc.embedPng(convertedPng);
+  }
+
+  // Node / non-browser fallback
   try {
     return await pdfDoc.embedJpg(bytes);
   } catch {
