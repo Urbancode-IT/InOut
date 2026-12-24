@@ -500,7 +500,7 @@ export function getDefaultOfferLetterV6Content(data = {}) {
     ].join('\n'),
 
     page4Body: [
-      `These Terms & Conditions govern the employment relationship between ${companyLegalName} (“the Company”) and the employee. By accepting the offer of employment, the employee agrees to comply with them throughout the period of employment.`,
+      `These Terms & Conditions govern the employment relationship between ${companyLegalName} and the employee. By accepting the offer of employment, the employee agrees to comply with them throughout the period of employment.`,
       '',
       '1. Appointment & Employment',
       '1.1 The employee is appointed in the designation and department stated in the offer letter, with effect from the date of joining.',
