@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { API_ENDPOINTS } from '../../utils/api';
 import {
+  Alert,
   Box,
   Container,
+  Divider,
   Typography,
   List,
   ListItem,
@@ -16,7 +18,8 @@ import {
   Button,
   FormControl,
   InputLabel,
-  CircularProgress
+  CircularProgress,
+  Paper,
 } from '@mui/material';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import letterheadUrl from '../../assets/letterhead.pdf';
@@ -30,6 +33,21 @@ import {
   branchToWorkLocationKey,
   mapEmployeeToLetterFields,
 } from '../../utils/mapEmployeeToLetterFields';
+import {
+  addDaysToIsoDate,
+  calculateSalaryBreakup,
+  formatIndianCurrency,
+  normalizeCompanyKey,
+  parseNumericAmount,
+  rupeesInWordsIndian,
+  validateSalaryBreakup,
+} from '../../utils/salaryBreakup';
+import { generateOfferLetterV6Pdf } from '../../utils/offerLetterV6Pdf';
+import CompanySettingsDialog, {
+  DEFAULT_URBANCODE_COMPANY,
+} from '../../components/admin-dashboard/offers/CompanySettingsDialog';
+import OfferContentEditorDialog from '../../components/admin-dashboard/offers/OfferContentEditorDialog';
+import ucLogoUrl from '../../assets/urbancode-wordmark.png';
 
 const SIGN_OFF_GAP = 14;
 const MIN_PAGE_BOTTOM = 88;
@@ -108,6 +126,16 @@ const removeImageBackground = (file) => new Promise((resolve, reject) => {
 
 const LETTER_TEMPLATES = {
   Standard: {
+    title: 'OFFER LETTER',
+    isV6MultiPage: true,
+    body: `To,
+{{name}},
+{{addressLine1}},
+{{addressLine2}}.
+
+**Dear {{name}},**`,
+  },
+  StandardLegacy: {
     title: 'OFFER LETTER',
     body: `To,
 {{name}},
@@ -263,24 +291,47 @@ const OfferLetters = ({
   const [offerMeta, setOfferMeta] = useState(null);
   const [pdfOutdated, setPdfOutdated] = useState(false);
   const [detailsDirtyAfterPdf, setDetailsDirtyAfterPdf] = useState(false);
+  const [companySettingsMap, setCompanySettingsMap] = useState({
+    urbancode: DEFAULT_URBANCODE_COMPANY,
+  });
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [contentEditorOpen, setContentEditorOpen] = useState(false);
+  const [contentOverrides, setContentOverrides] = useState(null);
+  const [pdfMetaInfo, setPdfMetaInfo] = useState(null);
   const [form, setForm] = useState({
+    companyKey: 'urbancode',
     candidateName: '',
+    firstName: '',
+    employeeId: '',
+    phone: '',
     designation: '',
     department: '',
-    company: '',
+    company: 'Urbancode Edutech Solutions Pvt. Ltd.',
     salary: '',
+    annualCtc: '',
+    monthlyGross: '',
+    basic: '',
+    hra: '',
+    conveyance: '',
+    otherAllowance: '',
     addressLine1: '',
     addressLine2: '',
     offerDate: new Date().toISOString().slice(0, 10),
+    offerValidUntil: addDaysToIsoDate(new Date().toISOString().slice(0, 10), 15),
     joiningDate: '',
     email: '',
-    probationPeriod: '',
-    workingHours: '',
-    workLocation: '',
-    workLocationBranch: '',
-    noticePeriod: '',
+    probationPeriod: '6 months',
+    workingHours: '9:30 AM to 6:30 PM',
+    workingDays: 'Monday to Saturday',
+    workLocation: OFFICE_ADDRESSES['Chennai - Pallikaranai'],
+    workLocationCity: 'Chennai',
+    workLocationBranch: 'Chennai - Pallikaranai',
+    noticePeriod: '2 months',
     reportingManager: '',
     employmentType: 'Full-Time',
+    signatoryName: 'Sivagaminathan',
+    signatoryDesignation: 'Founder',
+    hrEmail: 'admin@urbancode.in',
     founderName: 'Sivagaminathan',
     directorName: '',
     branchHeadName: '',
@@ -306,6 +357,87 @@ const OfferLetters = ({
   const [signatureFile, setSignatureFile] = useState(null);
   const [signatureBytes, setSignatureBytes] = useState(null);
   const [signaturePreview, setSignaturePreview] = useState(null);
+  const [sealBytes, setSealBytes] = useState(null);
+  const [sealPreview, setSealPreview] = useState(null);
+
+  const isV6Mode = Boolean(LETTER_TEMPLATES[letterTemplate]?.isV6MultiPage);
+
+  const activeCompanySettings = useMemo(() => {
+    const key = form.companyKey === 'jobzenter' ? 'jobzenter' : 'urbancode';
+    return companySettingsMap?.[key] || null;
+  }, [companySettingsMap, form.companyKey]);
+
+  const applyCompanyDefaultsToForm = useCallback((settings, { forceOverwrite = false } = {}) => {
+    if (!settings) return;
+    const key = settings.companyKey === 'jobzenter' ? 'jobzenter' : 'urbancode';
+    const def = settings.defaultOffer || {};
+    setForm((prev) => {
+      const offerDate = prev.offerDate || new Date().toISOString().slice(0, 10);
+      const validityDays = Number(def.offerValidityDays) || 15;
+      return {
+        ...prev,
+        companyKey: key,
+        company: forceOverwrite
+          ? (settings.legalName || settings.displayName || '')
+          : (prev.company || settings.legalName || settings.displayName || ''),
+        hrEmail: forceOverwrite
+          ? (settings.hrEmail || '')
+          : (prev.hrEmail || settings.hrEmail || ''),
+        signatoryName: forceOverwrite
+          ? (settings.signatoryName || 'Authorised Signatory')
+          : (prev.signatoryName || settings.signatoryName || 'Authorised Signatory'),
+        signatoryDesignation: forceOverwrite
+          ? (settings.signatoryDesignation || 'Human Resources')
+          : (prev.signatoryDesignation || settings.signatoryDesignation || 'Human Resources'),
+        probationPeriod: forceOverwrite
+          ? (def.probationPeriod || '6 months')
+          : (prev.probationPeriod || def.probationPeriod || '6 months'),
+        noticePeriod: forceOverwrite
+          ? (def.noticePeriod || '2 months')
+          : (prev.noticePeriod || def.noticePeriod || '2 months'),
+        workingHours: forceOverwrite
+          ? (def.workingHours || '9:30 AM to 6:30 PM')
+          : (prev.workingHours || def.workingHours || '9:30 AM to 6:30 PM'),
+        workingDays: forceOverwrite
+          ? (def.workingDays || 'Monday to Saturday')
+          : (prev.workingDays || def.workingDays || 'Monday to Saturday'),
+        reportingManager: forceOverwrite
+          ? (def.reportingManager || '')
+          : (prev.reportingManager || def.reportingManager || ''),
+        workLocationCity: forceOverwrite
+          ? (def.workLocation || 'Chennai')
+          : (prev.workLocationCity || def.workLocation || 'Chennai'),
+        offerValidUntil: forceOverwrite
+          ? addDaysToIsoDate(offerDate, validityDays)
+          : (prev.offerValidUntil || addDaysToIsoDate(offerDate, validityDays)),
+      };
+    });
+  }, []);
+
+  // Load company settings (Urbancode & Jobzenter) from backend
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        const res = await axios.get(API_ENDPOINTS.companySettings, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (cancelled) return;
+        const comps = res.data?.companies || null;
+        if (comps) {
+          setCompanySettingsMap(comps);
+          applyCompanyDefaultsToForm(comps.urbancode, { forceOverwrite: false });
+        }
+      } catch (err) {
+        console.error('Failed to fetch company settings', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyCompanyDefaultsToForm]);
 
   useEffect(() => {
     const fetchCandidates = async () => {
@@ -343,12 +475,30 @@ const OfferLetters = ({
         setPdfOutdated(res.data?.offerLetter?.pdfOutdated === true);
         const d = res.data?.offerLetter?.details;
         if (d && typeof d === 'object') {
-          setForm((prev) => ({
-            ...prev,
-            ...Object.fromEntries(
-              Object.keys(prev).map((k) => [k, d[k] != null && d[k] !== '' ? d[k] : prev[k]])
-            ),
-          }));
+          setForm((prev) => {
+            const merged = { ...prev };
+            Object.keys(prev).forEach((k) => {
+              if (d[k] !== undefined && d[k] !== null && d[k] !== '') {
+                merged[k] = d[k];
+              }
+            });
+            const sb = d.salaryBreakup;
+            if (sb && typeof sb === 'object') {
+              if (sb.basic != null) merged.basic = String(sb.basic);
+              if (sb.hra != null) merged.hra = String(sb.hra);
+              if (sb.conveyance != null) merged.conveyance = String(sb.conveyance);
+              if (sb.otherAllowance != null) merged.otherAllowance = String(sb.otherAllowance);
+              if (sb.monthlyGross != null) merged.monthlyGross = String(sb.monthlyGross);
+              if (sb.annualCtc != null) merged.annualCtc = String(sb.annualCtc);
+            }
+            if (!merged.annualCtc && merged.salary) {
+              merged.annualCtc = String(merged.salary);
+            }
+            if (!merged.firstName && merged.candidateName) {
+              merged.firstName = String(merged.candidateName).trim().split(/\s+/)[0] || '';
+            }
+            return merged;
+          });
         }
       } catch (err) {
         console.error('Failed to load offer meta', err);
@@ -387,7 +537,7 @@ const OfferLetters = ({
     if (candidateName || email) {
       setForm((prev) => ({
         ...prev,
-        ...(candidateName ? { candidateName } : {}),
+        ...(candidateName ? { candidateName, firstName: candidateName.trim().split(/\s+/)[0] || '' } : {}),
         ...(email ? { email } : {}),
       }));
     }
@@ -410,8 +560,47 @@ const OfferLetters = ({
       }
       if (cancelled || !cand) return;
       const mapped = mapEmployeeToLetterFields(cand);
+      const detectedCompanyKey = mapped.companyKey
+        ? normalizeCompanyKey(mapped.companyKey)
+        : normalizeCompanyKey(mapped.company || form.companyKey);
+      const compSettings = companySettingsMap?.[detectedCompanyKey] || null;
+      const def = compSettings?.defaultOffer || {};
+
       setForm((prev) => {
         const next = applyMappedFieldsToForm(prev, mapped);
+        next.companyKey = detectedCompanyKey;
+        if (compSettings?.legalName) {
+          next.company = compSettings.legalName;
+        }
+        // Keep company defaults when employee profile does not specify offer-only terms
+        next.hrEmail = compSettings?.hrEmail || prev.hrEmail || '';
+        next.signatoryName = compSettings?.signatoryName || prev.signatoryName || 'Authorised Signatory';
+        next.signatoryDesignation =
+          compSettings?.signatoryDesignation || prev.signatoryDesignation || 'Human Resources';
+        if (!mapped.probationPeriod) {
+          next.probationPeriod = def.probationPeriod || prev.probationPeriod || '6 months';
+        }
+        if (!mapped.noticePeriod) {
+          next.noticePeriod = def.noticePeriod || prev.noticePeriod || '2 months';
+        }
+        if (!mapped.workingHours) {
+          next.workingHours = def.workingHours || prev.workingHours || '9:30 AM to 6:30 PM';
+        }
+        next.workingDays = def.workingDays || prev.workingDays || 'Monday to Saturday';
+        if (!mapped.reportingManager) {
+          next.reportingManager = def.reportingManager || '';
+        }
+        if (!mapped.workLocationCity) {
+          next.workLocationCity = def.workLocation || prev.workLocationCity || 'Chennai';
+        }
+        if (!mapped.employmentType) {
+          next.employmentType = prev.employmentType || 'Full-Time';
+        }
+        // Keep salary/annualCtc synced without inventing monthly breakup unless admin calculates or enters it
+        if (mapped.annualCtc) {
+          next.annualCtc = mapped.annualCtc;
+          next.salary = mapped.annualCtc;
+        }
         // Ensure work location branch + address stay in sync for the select
         if (mapped.workLocationBranch && mapped.workLocationBranch !== 'Other') {
           next.workLocationBranch = mapped.workLocationBranch;
@@ -430,37 +619,136 @@ const OfferLetters = ({
     return () => {
       cancelled = true;
     };
-  }, [selected, candidates]);
+  }, [selected, candidates, companySettingsMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleChange = (key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const markDirtyIfOnboarding = () => {
     if (onboardingMode && (pdfBytesData || offerMeta?.pdfVersion > 0)) {
       setDetailsDirtyAfterPdf(true);
       setPdfOutdated(true);
     }
   };
 
-  const buildOfferDetailsPayload = () => ({
-    candidateName: form.candidateName,
-    email: form.email,
-    phone: form.phone || '',
-    addressLine1: form.addressLine1,
-    addressLine2: form.addressLine2,
-    designation: form.designation,
-    department: form.department,
-    company: form.company,
-    salary: form.salary,
-    joiningDate: form.joiningDate,
-    offerDate: form.offerDate,
-    probationPeriod: form.probationPeriod,
-    noticePeriod: form.noticePeriod,
-    workingHours: form.workingHours,
-    workLocation: form.workLocation,
-    workLocationBranch: form.workLocationBranch,
-    reportingManager: form.reportingManager,
-    employmentType: form.employmentType,
-    letterTemplate: letterTemplate || 'Standard',
-  });
+  const handleChange = (key, value) => {
+    setForm((prev) => {
+      const next = { ...prev, [key]: value };
+      if (key === 'candidateName') {
+        const autoFirst = String(value || '').trim().split(/\s+/)[0] || '';
+        if (!prev.firstName || prev.firstName === String(prev.candidateName || '').trim().split(/\s+/)[0]) {
+          next.firstName = autoFirst;
+        }
+      }
+      if (key === 'annualCtc') {
+        // Keep legacy salary field representing Annual CTC
+        next.salary = value;
+      } else if (key === 'salary') {
+        next.annualCtc = value;
+      }
+      if (key === 'offerDate' && value) {
+        const validityDays = Number(activeCompanySettings?.defaultOffer?.offerValidityDays) || 15;
+        next.offerValidUntil = addDaysToIsoDate(value, validityDays);
+      }
+      return next;
+    });
+    markDirtyIfOnboarding();
+  };
+
+  const handleAutoCalculateBreakup = () => {
+    const gross = parseNumericAmount(form.monthlyGross);
+    if (gross <= 0) {
+      toast.warning('Enter Monthly Gross Salary before auto-calculating the breakup.');
+      return;
+    }
+    const cfg = activeCompanySettings?.salaryConfig || {};
+    const calc = calculateSalaryBreakup({
+      monthlyGross: gross,
+      basicPercent: cfg.basicPercent ?? 50,
+      hraPercent: cfg.hraPercent ?? 25,
+      conveyanceMonthly: cfg.conveyanceMonthly ?? 1600,
+    });
+    setForm((prev) => ({
+      ...prev,
+      monthlyGross: String(calc.monthlyGross),
+      basic: String(calc.basic),
+      hra: String(calc.hra),
+      conveyance: String(calc.conveyance),
+      otherAllowance: String(calc.otherAllowance),
+    }));
+    markDirtyIfOnboarding();
+  };
+
+  const handleSyncAnnualFromMonthly = () => {
+    const gross = parseNumericAmount(form.monthlyGross);
+    if (gross <= 0) {
+      toast.warning('Enter Monthly Gross Salary first.');
+      return;
+    }
+    const annual = String(Math.round(gross * 12));
+    setForm((prev) => ({
+      ...prev,
+      annualCtc: annual,
+      salary: annual,
+    }));
+    markDirtyIfOnboarding();
+  };
+
+  const salaryValidation = useMemo(
+    () =>
+      validateSalaryBreakup({
+        monthlyGross: form.monthlyGross,
+        basic: form.basic,
+        hra: form.hra,
+        conveyance: form.conveyance,
+        otherAllowance: form.otherAllowance,
+      }),
+    [form.monthlyGross, form.basic, form.hra, form.conveyance, form.otherAllowance]
+  );
+
+  const buildOfferDetailsPayload = () => {
+    const annualCtcNum = parseNumericAmount(form.annualCtc || form.salary);
+    const monthlyGrossNum = parseNumericAmount(form.monthlyGross);
+    const payload = {
+      candidateName: form.candidateName,
+      email: form.email,
+      phone: form.phone || '',
+      addressLine1: form.addressLine1,
+      addressLine2: form.addressLine2,
+      designation: form.designation,
+      department: form.department,
+      company: form.company,
+      salary: form.annualCtc || form.salary,
+      joiningDate: form.joiningDate,
+      offerDate: form.offerDate,
+      probationPeriod: form.probationPeriod,
+      noticePeriod: form.noticePeriod,
+      workingHours: form.workingHours,
+      workLocation: form.workLocation,
+      workLocationBranch: form.workLocationBranch,
+      reportingManager: form.reportingManager,
+      employmentType: form.employmentType,
+      letterTemplate: letterTemplate || 'Standard',
+    };
+    if (isV6Mode) {
+      payload.firstName = form.firstName;
+      payload.companyKey = form.companyKey;
+      payload.offerValidUntil = form.offerValidUntil;
+      payload.workingDays = form.workingDays;
+      payload.workLocationCity = form.workLocationCity;
+      payload.signatoryName = form.signatoryName;
+      payload.signatoryDesignation = form.signatoryDesignation;
+      payload.hrEmail = form.hrEmail;
+      payload.monthlyGross = monthlyGrossNum > 0 ? monthlyGrossNum : null;
+      payload.annualCtc = annualCtcNum > 0 ? annualCtcNum : null;
+      payload.salaryBreakup = {
+        basic: parseNumericAmount(form.basic),
+        hra: parseNumericAmount(form.hra),
+        conveyance: parseNumericAmount(form.conveyance),
+        otherAllowance: parseNumericAmount(form.otherAllowance),
+        monthlyGross: monthlyGrossNum,
+        annualCtc: annualCtcNum,
+      };
+    }
+    return payload;
+  };
 
   const persistOfferDetails = async () => {
     if (!onboardingMode || !selected) return;
@@ -488,6 +776,35 @@ const OfferLetters = ({
         reader.onload = () => setSignatureBytes(reader.result);
         reader.readAsArrayBuffer(file);
       });
+  };
+
+  const handleSealUpload = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setSealPreview(URL.createObjectURL(file));
+    removeImageBackground(file)
+      .then((bytes) => setSealBytes(bytes))
+      .catch((err) => {
+        console.error('Seal background removal failed, using original image', err);
+        const reader = new FileReader();
+        reader.onload = () => setSealBytes(reader.result);
+        reader.readAsArrayBuffer(file);
+      });
+  };
+
+  const fetchCompanyAssetBytes = async (url) => {
+    if (!url) return null;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(API_ENDPOINTS.companyAssetProxy(url), {
+        headers: { Authorization: `Bearer ${token}` },
+        responseType: 'arraybuffer',
+      });
+      return new Uint8Array(res.data);
+    } catch (err) {
+      console.warn('Could not load company asset via proxy:', url, err?.message || err);
+      return null;
+    }
   };
 
   const formatJoiningDate = (dateStr) => {
@@ -614,8 +931,143 @@ const OfferLetters = ({
       return;
     }
 
+    if (isV6Mode) {
+      const monthlyGrossNum = parseNumericAmount(form.monthlyGross);
+      const annualCtcNum = parseNumericAmount(form.annualCtc || form.salary);
+      if (monthlyGrossNum <= 0 && annualCtcNum <= 0) {
+        toast.warning('Please enter Monthly Gross Salary and Annual CTC before generating the 9-page Offer Letter.');
+        return;
+      }
+      if (monthlyGrossNum > 0) {
+        const check = validateSalaryBreakup({
+          monthlyGross: form.monthlyGross,
+          basic: form.basic,
+          hra: form.hra,
+          conveyance: form.conveyance,
+          otherAllowance: form.otherAllowance,
+        });
+        if (!check.valid) {
+          toast.warning(check.message || 'Salary breakup does not match Monthly Gross Salary.');
+          return;
+        }
+      }
+    }
+
     setGenerating(true);
     try {
+      if (isV6Mode) {
+        const comp = activeCompanySettings || DEFAULT_URBANCODE_COMPANY;
+        const compDefaults = comp.defaultOffer || DEFAULT_URBANCODE_COMPANY.defaultOffer;
+        const [uploadedLogoBytes, savedSigBytes, savedSealBytes] = await Promise.all([
+          fetchCompanyAssetBytes(comp.logoUrl),
+          signatureBytes ? Promise.resolve(null) : fetchCompanyAssetBytes(comp.signatureUrl),
+          sealBytes ? Promise.resolve(null) : fetchCompanyAssetBytes(comp.sealUrl),
+        ]);
+
+        let logoAssetBytes = uploadedLogoBytes;
+        if (!logoAssetBytes) {
+          try {
+            const defaultLogoResp = await fetch(ucLogoUrl);
+            if (defaultLogoResp.ok) {
+              logoAssetBytes = new Uint8Array(await defaultLogoResp.arrayBuffer());
+            }
+          } catch (logoErr) {
+            console.warn('Could not load bundled Urbancode default logo', logoErr);
+          }
+        }
+
+        const effectiveSigBytes = signatureBytes ? new Uint8Array(signatureBytes) : savedSigBytes;
+        const effectiveSealBytes = sealBytes ? new Uint8Array(sealBytes) : savedSealBytes;
+
+        const monthlyGrossNum = parseNumericAmount(form.monthlyGross);
+        const annualCtcNum = parseNumericAmount(form.annualCtc || form.salary);
+
+        const result = await generateOfferLetterV6Pdf({
+          candidateName: form.candidateName,
+          firstName: form.firstName || String(form.candidateName || '').trim().split(/\s+/)[0] || '',
+          email: form.email,
+          phone: form.phone,
+          employeeId: form.employeeId,
+          addressLine1: form.addressLine1,
+          addressLine2: form.addressLine2,
+          designation: form.designation,
+          department: form.department,
+          employmentType: form.employmentType,
+          workLocationCity: form.workLocationCity,
+          workLocationBranch: form.workLocationBranch,
+          workLocation: form.workLocation,
+          reportingManager: form.reportingManager,
+          offerDate: form.offerDate,
+          joiningDate: form.joiningDate,
+          offerValidUntil: form.offerValidUntil,
+          probationPeriod: form.probationPeriod,
+          noticePeriod: form.noticePeriod,
+          workingHours: form.workingHours,
+          workingDays: form.workingDays,
+          jurisdiction: compDefaults.jurisdiction || 'Chennai, Tamil Nadu',
+          leaveEntitlement:
+            compDefaults.leaveEntitlement ||
+            '12 days of Casual Leave and 12 days of Sick Leave per calendar year',
+          salaryCreditDay: compDefaults.salaryCreditDay || '5th',
+          pfEsiNote:
+            compDefaults.pfEsiNote ||
+            "Provident Fund (PF) and Employees' State Insurance (ESI) are not applicable.",
+          companyLegalName: form.company || comp.legalName || '',
+          companyAddress: comp.address || '',
+          cin: comp.cin || '',
+          gstin: comp.gstin || '',
+          hrEmail: form.hrEmail || comp.hrEmail || '',
+          signatoryName: form.signatoryName || comp.signatoryName || 'Authorised Signatory',
+          signatoryDesignation: form.signatoryDesignation || comp.signatoryDesignation || 'Human Resources',
+          annualCtc: annualCtcNum,
+          monthlyGross: monthlyGrossNum,
+          basic: parseNumericAmount(form.basic),
+          hra: parseNumericAmount(form.hra),
+          conveyance: parseNumericAmount(form.conveyance),
+          otherAllowance: parseNumericAmount(form.otherAllowance),
+          logoBytes: logoAssetBytes,
+          signatureBytes: effectiveSigBytes,
+          sealBytes: effectiveSealBytes,
+          contentOverrides,
+        });
+
+        if (result.pageCount !== 9) {
+          toast.error(`Generated PDF has ${result.pageCount} pages instead of 9. Please inspect fields.`);
+          return null;
+        }
+        if (result.warnings && result.warnings.length > 0) {
+          result.warnings.forEach((w) => toast.warning(w));
+        }
+
+        setPdfMetaInfo({
+          pageCount: result.pageCount,
+          fontUsed: result.fontUsed,
+          warnings: result.warnings || [],
+        });
+        setPdfBytesData(result.pdfBytes);
+        const blob = new Blob([result.pdfBytes], { type: 'application/pdf' });
+        setPdfUrl(URL.createObjectURL(blob));
+
+        if (onboardingMode && selected) {
+          try {
+            await persistOfferDetails();
+            setPdfOutdated(false);
+            setDetailsDirtyAfterPdf(false);
+            toast.success('9-page Offer Letter preview ready — Download to save in All Letters');
+          } catch (persistErr) {
+            console.error('Offer generate persist failed', persistErr);
+            toast.warning(
+              persistErr.response?.data?.error ||
+                'PDF preview ready, but saving offer details failed. You can retry Generate.'
+            );
+          }
+        } else {
+          toast.success('9-page Offer Letter preview ready');
+        }
+        return result.pdfBytes;
+      }
+
+      setPdfMetaInfo(null);
       const resp = await fetch(letterheadUrl);
       const arrayBuffer = await resp.arrayBuffer();
       const srcPdf = await PDFDocument.load(arrayBuffer);
@@ -1033,7 +1485,7 @@ const OfferLetters = ({
         await persistOfferDetails();
         const { uint8ArrayToBase64 } = await import('../../utils/sendEmail');
         const token = localStorage.getItem('token');
-        const companyName = form.company || 'Urbancode Edutech Solutions Pvt. Ltd.';
+        const companyName = form.company || (form.companyKey === 'jobzenter' ? 'Jobzenter' : 'Urbancode Edutech Solutions Pvt. Ltd.');
         await axios.post(
           API_ENDPOINTS.sendOfferLetter(selected),
           {
@@ -1069,18 +1521,18 @@ const OfferLetters = ({
         return;
       }
       const candidateName = form.candidateName || 'Candidate';
-      const companyName = form.company || 'Urbancode Edutech Solutions Pvt. Ltd.';
+      const companyName = form.company || (form.companyKey === 'jobzenter' ? 'Jobzenter' : 'Urbancode Edutech Solutions Pvt. Ltd.');
       await sendDocumentEmailApi({
         toEmail: form.email.trim(),
         subject: `Offer Letter – ${candidateName}`,
-        text: `Dear ${candidateName},\n\nPlease find attached your Offer Letter from ${companyName} for your review.\n\nKindly go through the details mentioned in the letter.\n\nIf you have any questions or require further clarification, please feel free to contact the HR / Admin Team.\n\nWe look forward to having you as part of our team.\n\nBest regards,\nAdmin Team\nUrbancode Edutech Solutions Pvt. Ltd.`,
+        text: `Dear ${candidateName},\n\nPlease find attached your Offer Letter from ${companyName} for your review.\n\nKindly go through the details mentioned in the letter.\n\nIf you have any questions or require further clarification, please feel free to contact the HR / Admin Team.\n\nWe look forward to having you as part of our team.\n\nBest regards,\nAdmin Team\n${companyName}`,
         html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.65;max-width:640px;margin:0 auto;padding:24px;">
   <p style="margin:0 0 14px;">Dear <strong>${candidateName}</strong>,</p>
   <p style="margin:0 0 14px;">Please find attached your Offer Letter from <strong>${companyName}</strong> for your review.</p>
   <p style="margin:0 0 14px;">Kindly go through the details mentioned in the letter.</p>
   <p style="margin:0 0 14px;">If you have any questions or require further clarification, please feel free to contact the HR / Admin Team.</p>
   <p style="margin:0 0 22px;">We look forward to having you as part of our team.</p>
-  <p style="margin:0;">Best regards,<br/><strong>Admin Team</strong><br/>Urbancode Edutech Solutions Pvt. Ltd.</p>
+  <p style="margin:0;">Best regards,<br/><strong>Admin Team</strong><br/>${companyName}</p>
 </div>`,
         pdfBytes: bytes,
         filename: `${candidateName || 'offer-letter'}.pdf`,
@@ -1184,78 +1636,269 @@ const OfferLetters = ({
     uploadAndDownload();
   };
 
+  const annualCtcWordsPreview = useMemo(() => {
+    const n = parseNumericAmount(form.annualCtc || form.salary);
+    return n > 0 ? rupeesInWordsIndian(n) : '';
+  }, [form.annualCtc, form.salary]);
+
   return (
     <Container maxWidth="lg" sx={{ py: embedded ? 0 : 4 }} disableGutters={embedded}>
-      {!embedded && (
-        <Typography variant="h5" sx={{ mb: 2 }}>Offer Letters</Typography>
-      )}
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+        {!embedded ? (
+          <Typography variant="h5">Offer Letters</Typography>
+        ) : (
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Offer Letter Configuration</Typography>
+        )}
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {isV6Mode && (
+            <Button
+              variant={contentOverrides ? 'contained' : 'outlined'}
+              size="small"
+              onClick={() => setContentEditorOpen(true)}
+            >
+              {contentOverrides ? 'Edit 9-Page Content (Edited)' : 'Edit 9-Page Content'}
+            </Button>
+          )}
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => setSettingsDialogOpen(true)}
+          >
+            Urbancode Settings
+          </Button>
+        </Box>
+      </Box>
 
       {loading ? (
         <CircularProgress />
       ) : (
-        <Box sx={{ display: 'flex', gap: 4, flexDirection: { xs: 'column', md: 'row' } }}>
-          <Box sx={{ flex: 1 }}>
-            {!embedded && (
-              <FormControl fullWidth sx={{ mb: 2 }}>
-                <InputLabel id="candidate-label">Candidate</InputLabel>
-                <Select
-                  labelId="candidate-label"
-                  value={selected}
-                  label="Candidate"
-                  onChange={(e) => setSelected(e.target.value)}
-                >
-                  <MenuItem value="">-- Select --</MenuItem>
-                  {candidates.map(c => (
-                    <MenuItem key={c._id} value={c._id}>{c.name} — {c.position}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            )}
+        <Box sx={{ display: 'flex', gap: 3, flexDirection: { xs: 'column', md: 'row' }, alignItems: 'flex-start' }}>
+          <Box sx={{ flex: 1, minWidth: 0, width: '100%' }}>
+            {/* Branch Location & Template Selection */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Urbancode Branch &amp; Template
+              </Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: forcedTemplate ? '1fr' : '1fr 1fr' }, gap: 2 }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="top-branch-location-label">Branch Location</InputLabel>
+                  <Select
+                    labelId="top-branch-location-label"
+                    value={form.workLocationBranch || 'Chennai - Pallikaranai'}
+                    label="Branch Location"
+                    onChange={(e) => {
+                      const branch = e.target.value;
+                      const cityFromBranch = branch.includes('-')
+                        ? branch.split('-')[0].trim()
+                        : branch !== 'Other'
+                          ? branch
+                          : form.workLocationCity;
+                      setForm((prev) => ({
+                        ...prev,
+                        workLocationBranch: branch,
+                        workLocationCity: cityFromBranch || prev.workLocationCity,
+                        workLocation: OFFICE_ADDRESSES[branch] || (branch === 'Other' ? '' : prev.workLocation),
+                      }));
+                      markDirtyIfOnboarding();
+                    }}
+                  >
+                    <MenuItem value="Chennai - Pallikaranai">Chennai - Pallikaranai</MenuItem>
+                    <MenuItem value="Chennai - Velachery">Chennai - Velachery</MenuItem>
+                    <MenuItem value="Tirunelveli">Tirunelveli</MenuItem>
+                    <MenuItem value="Other">Other</MenuItem>
+                  </Select>
+                </FormControl>
+                {!forcedTemplate && (
+                  <FormControl fullWidth size="small">
+                    <InputLabel id="letter-template-label">Letter Template</InputLabel>
+                    <Select
+                      labelId="letter-template-label"
+                      value={letterTemplate}
+                      label="Letter Template"
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        const preset = LETTER_TEMPLATES[key];
+                        setLetterTemplate(key);
+                        setTitleText(preset.title);
+                        setBody(preset.body);
+                        setSecondSheetTitle(preset.secondSheetTitle || '');
+                        setSecondSheetSubtitle(preset.secondSheetSubtitle || '');
+                        setSecondSheetBody(preset.secondSheetBody || '');
+                      }}
+                    >
+                      <MenuItem value="Standard">Standard — Complete 9-Page Offer Letter (v6)</MenuItem>
+                      <MenuItem value="StandardLegacy">Standard (Legacy 1-Page Letterhead)</MenuItem>
+                      <MenuItem value="Employment">Employment Offer Letter (Edutech wording)</MenuItem>
+                      <MenuItem value="Consultant">Consultant Offer Letter</MenuItem>
+                    </Select>
+                  </FormControl>
+                )}
+              </Box>
+            </Paper>
 
-            <TextField label="Name" fullWidth sx={{ mb: 2 }} value={form.candidateName} onChange={(e) => handleChange('candidateName', e.target.value)} />
-            <TextField label="Recipient Email ID" type="email" fullWidth sx={{ mb: 2 }} value={form.email} onChange={(e) => handleChange('email', e.target.value)} placeholder="Enter candidate email address" />
-            <TextField label="Offer Date" type="date" fullWidth sx={{ mb: 2 }} value={form.offerDate} onChange={(e) => handleChange('offerDate', e.target.value)} InputLabelProps={{ shrink: true }} />
-            <TextField label="Address Line 1" fullWidth sx={{ mb: 2 }} value={form.addressLine1} onChange={(e) => handleChange('addressLine1', e.target.value)} />
-            <TextField label="Address Line 2" fullWidth sx={{ mb: 2 }} value={form.addressLine2} onChange={(e) => handleChange('addressLine2', e.target.value)} />
-            <TextField label="Final Designation" fullWidth sx={{ mb: 2 }} value={form.designation} onChange={(e) => handleChange('designation', e.target.value)} />
-            <TextField label="Department" fullWidth sx={{ mb: 2 }} value={form.department} onChange={(e) => handleChange('department', e.target.value)} />
-            <TextField label="Company" fullWidth sx={{ mb: 2 }} value={form.company} onChange={(e) => handleChange('company', e.target.value)} />
-            <TextField label="Salary / CTC" fullWidth sx={{ mb: 2 }} value={form.salary} onChange={(e) => handleChange('salary', e.target.value)} />
-            <TextField label="Official Joining Date" type="date" fullWidth sx={{ mb: 2 }} value={form.joiningDate} onChange={(e) => handleChange('joiningDate', e.target.value)} InputLabelProps={{ shrink: true }} />
-            <TextField label="Employment Type" fullWidth sx={{ mb: 2 }} value={form.employmentType} onChange={(e) => handleChange('employmentType', e.target.value)} placeholder="Full-Time / Part-Time / Contract" />
-            <TextField label="Reporting Manager" fullWidth sx={{ mb: 2 }} value={form.reportingManager} onChange={(e) => handleChange('reportingManager', e.target.value)} />
+            {/* Employee Details */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Employee Details
+              </Typography>
+              {!embedded && (
+                <FormControl fullWidth size="small" sx={{ mb: 2 }}>
+                  <InputLabel id="candidate-label">Candidate</InputLabel>
+                  <Select
+                    labelId="candidate-label"
+                    value={selected}
+                    label="Candidate"
+                    onChange={(e) => setSelected(e.target.value)}
+                  >
+                    <MenuItem value="">-- Select --</MenuItem>
+                    {candidates.map(c => (
+                      <MenuItem key={c._id} value={c._id}>{c.name} — {c.position || c.designation || 'Employee'}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
 
-            <TextField label="Probation Period (months)" fullWidth sx={{ mb: 2 }} value={form.probationPeriod} onChange={(e) => handleChange('probationPeriod', e.target.value)} helperText={onboardingMode ? 'Stored with offer; Standard template body does not print this unless you add {{probationPeriod}}.' : undefined} />
-            <TextField label="Working Hours" fullWidth sx={{ mb: 2 }} value={form.workingHours} onChange={(e) => handleChange('workingHours', e.target.value)} helperText={onboardingMode ? 'Stored with offer; Standard template body does not print this unless you add {{workingHours}}.' : undefined} />
-            <FormControl fullWidth sx={{ mb: 2 }}>
-              <InputLabel id="work-location-branch-label">Work Location</InputLabel>
-              <Select
-                labelId="work-location-branch-label"
-                value={form.workLocationBranch}
-                label="Work Location"
-                onChange={(e) => {
-                  const branch = e.target.value;
-                  setForm((prev) => ({
-                    ...prev,
-                    workLocationBranch: branch,
-                    workLocation: OFFICE_ADDRESSES[branch] || (branch === 'Other' ? '' : prev.workLocation),
-                  }));
-                  if (onboardingMode && (pdfBytesData || offerMeta?.pdfVersion > 0)) {
-                    setDetailsDirtyAfterPdf(true);
-                    setPdfOutdated(true);
-                  }
-                }}
-              >
-                <MenuItem value="Chennai - Pallikaranai">Chennai - Pallikaranai</MenuItem>
-                <MenuItem value="Chennai - Velachery">Chennai - Velachery</MenuItem>
-                <MenuItem value="Tirunelveli">Tirunelveli</MenuItem>
-                <MenuItem value="Other">Other</MenuItem>
-              </Select>
-            </FormControl>
-            {form.workLocationBranch === 'Other' && (
-              <TextField label="Work Location (custom)" fullWidth sx={{ mb: 2 }} value={form.workLocation} onChange={(e) => handleChange('workLocation', e.target.value)} />
-            )}
-            <TextField label="Notice Period (days)" fullWidth sx={{ mb: 2 }} value={form.noticePeriod} onChange={(e) => handleChange('noticePeriod', e.target.value)} helperText={onboardingMode ? 'Stored with offer; Standard template body does not print this unless you add {{noticePeriod}}.' : undefined} />
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                <TextField size="small" label="Candidate Full Name" fullWidth value={form.candidateName} onChange={(e) => handleChange('candidateName', e.target.value)} />
+                <TextField size="small" label="First Name (Salutation)" fullWidth value={form.firstName} onChange={(e) => handleChange('firstName', e.target.value)} />
+                <TextField size="small" label="Recipient Email ID" type="email" fullWidth value={form.email} onChange={(e) => handleChange('email', e.target.value)} placeholder="Enter candidate email address" sx={{ gridColumn: { sm: 'span 2' } }} />
+                <TextField size="small" label="Phone" fullWidth value={form.phone} onChange={(e) => handleChange('phone', e.target.value)} />
+                <TextField size="small" label="Employee ID" fullWidth value={form.employeeId} onChange={(e) => handleChange('employeeId', e.target.value)} />
+                <TextField size="small" label="Address Line 1" fullWidth value={form.addressLine1} onChange={(e) => handleChange('addressLine1', e.target.value)} />
+                <TextField size="small" label="Address Line 2" fullWidth value={form.addressLine2} onChange={(e) => handleChange('addressLine2', e.target.value)} />
+                <TextField size="small" label="Final Designation" fullWidth value={form.designation} onChange={(e) => handleChange('designation', e.target.value)} />
+                <TextField size="small" label="Department" fullWidth value={form.department} onChange={(e) => handleChange('department', e.target.value)} />
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2, mt: 2 }}>
+                <TextField size="small" label="Employment Type" fullWidth value={form.employmentType} onChange={(e) => handleChange('employmentType', e.target.value)} placeholder="Full-Time / Part-Time / Contract" />
+                <TextField size="small" label="Official Joining Date" type="date" fullWidth value={form.joiningDate} onChange={(e) => handleChange('joiningDate', e.target.value)} InputLabelProps={{ shrink: true }} />
+                <TextField size="small" label="Offer Date" type="date" fullWidth value={form.offerDate} onChange={(e) => handleChange('offerDate', e.target.value)} InputLabelProps={{ shrink: true }} />
+              </Box>
+            </Paper>
+
+            {/* Employment Details */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Employment Details
+              </Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                <TextField size="small" label="Company Legal Name" fullWidth value={form.company} onChange={(e) => handleChange('company', e.target.value)} />
+                <TextField size="small" label="Work Location City" fullWidth value={form.workLocationCity} onChange={(e) => handleChange('workLocationCity', e.target.value)} placeholder="Chennai" />
+                <FormControl fullWidth size="small">
+                  <InputLabel id="work-location-branch-label">Branch</InputLabel>
+                  <Select
+                    labelId="work-location-branch-label"
+                    value={form.workLocationBranch}
+                    label="Branch"
+                    onChange={(e) => {
+                      const branch = e.target.value;
+                      const cityFromBranch = branch.includes('-') ? branch.split('-')[0].trim() : branch !== 'Other' ? branch : form.workLocationCity;
+                      setForm((prev) => ({
+                        ...prev,
+                        workLocationBranch: branch,
+                        workLocationCity: cityFromBranch || prev.workLocationCity,
+                        workLocation: OFFICE_ADDRESSES[branch] || (branch === 'Other' ? '' : prev.workLocation),
+                      }));
+                      markDirtyIfOnboarding();
+                    }}
+                  >
+                    <MenuItem value="Chennai - Pallikaranai">Chennai - Pallikaranai</MenuItem>
+                    <MenuItem value="Chennai - Velachery">Chennai - Velachery</MenuItem>
+                    <MenuItem value="Tirunelveli">Tirunelveli</MenuItem>
+                    <MenuItem value="Other">Other</MenuItem>
+                  </Select>
+                </FormControl>
+                <TextField size="small" label="Reporting Manager" fullWidth value={form.reportingManager} onChange={(e) => handleChange('reportingManager', e.target.value)} />
+                {form.workLocationBranch === 'Other' && (
+                  <TextField size="small" label="Work Location (custom address)" fullWidth value={form.workLocation} onChange={(e) => handleChange('workLocation', e.target.value)} sx={{ gridColumn: { sm: 'span 2' } }} />
+                )}
+                <TextField size="small" label="Working Hours" fullWidth value={form.workingHours} onChange={(e) => handleChange('workingHours', e.target.value)} placeholder="9:30 AM to 6:30 PM" />
+                <TextField size="small" label="Working Days" fullWidth value={form.workingDays} onChange={(e) => handleChange('workingDays', e.target.value)} placeholder="Monday to Saturday" />
+                <TextField size="small" label="Probation Period" fullWidth value={form.probationPeriod} onChange={(e) => handleChange('probationPeriod', e.target.value)} placeholder="6 months" />
+                <TextField size="small" label="Notice Period" fullWidth value={form.noticePeriod} onChange={(e) => handleChange('noticePeriod', e.target.value)} placeholder="2 months" />
+                <TextField size="small" label="Offer Validity Date" type="date" fullWidth value={form.offerValidUntil} onChange={(e) => handleChange('offerValidUntil', e.target.value)} InputLabelProps={{ shrink: true }} />
+              </Box>
+            </Paper>
+
+            {/* Salary Details */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                  Salary Details (Annexure A)
+                </Typography>
+                {isV6Mode && (
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <Button size="small" variant="outlined" onClick={handleAutoCalculateBreakup}>
+                      Auto-Calculate Breakup
+                    </Button>
+                    <Button size="small" variant="text" onClick={handleSyncAnnualFromMonthly}>
+                      Set Annual CTC = 12 × Monthly
+                    </Button>
+                  </Box>
+                )}
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                <TextField
+                  size="small"
+                  label="Annual CTC (₹)"
+                  fullWidth
+                  value={form.annualCtc}
+                  onChange={(e) => handleChange('annualCtc', e.target.value)}
+                  helperText={annualCtcWordsPreview ? `${formatIndianCurrency(form.annualCtc)} — ${annualCtcWordsPreview}` : 'Annual Cost to Company (kept separate from Monthly Gross)'}
+                />
+                <TextField
+                  size="small"
+                  label="Monthly Gross Salary (₹)"
+                  fullWidth
+                  value={form.monthlyGross}
+                  onChange={(e) => handleChange('monthlyGross', e.target.value)}
+                  helperText={parseNumericAmount(form.monthlyGross) > 0 ? `Annualized Gross: ${formatIndianCurrency(parseNumericAmount(form.monthlyGross) * 12)}` : 'Used to compute Basic / HRA / Conveyance / Other Allowance'}
+                />
+              </Box>
+              {isV6Mode && (
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 2, mt: 2 }}>
+                  <TextField
+                    size="small"
+                    label="Basic (Monthly ₹)"
+                    fullWidth
+                    value={form.basic}
+                    onChange={(e) => handleChange('basic', e.target.value)}
+                  />
+                  <TextField
+                    size="small"
+                    label="HRA (Monthly ₹)"
+                    fullWidth
+                    value={form.hra}
+                    onChange={(e) => handleChange('hra', e.target.value)}
+                  />
+                  <TextField
+                    size="small"
+                    label="Conveyance (Monthly ₹)"
+                    fullWidth
+                    value={form.conveyance}
+                    onChange={(e) => handleChange('conveyance', e.target.value)}
+                  />
+                  <TextField
+                    size="small"
+                    label="Other Allowance (₹)"
+                    fullWidth
+                    value={form.otherAllowance}
+                    onChange={(e) => handleChange('otherAllowance', e.target.value)}
+                  />
+                </Box>
+              )}
+
+              {isV6Mode && parseNumericAmount(form.monthlyGross) > 0 && !salaryValidation.valid && (
+                <Alert severity="error" sx={{ mt: 1.5 }}>
+                  {salaryValidation.message}
+                </Alert>
+              )}
+              {isV6Mode && parseNumericAmount(form.monthlyGross) > 0 && salaryValidation.valid && (
+                <Alert severity="success" sx={{ mt: 1.5 }}>
+                  Monthly Breakup Verified: {formatIndianCurrency(salaryValidation.total)} / month ({formatIndianCurrency(salaryValidation.total * 12)} / year)
+                </Alert>
+              )}
+            </Paper>
 
             {onboardingMode && (
               <Box sx={{ mb: 2, p: 1.5, bgcolor: '#f8fafc', borderRadius: 1, border: '1px solid #e2e8f0' }}>
@@ -1268,124 +1911,148 @@ const OfferLetters = ({
               </Box>
             )}
 
-            <TextField
-              label="Founder Name"
-              fullWidth
-              sx={{ mb: 2 }}
-              value={form.founderName}
-              onChange={(e) => handleChange('founderName', e.target.value)}
-            />
+            {/* Company & Signatory Details */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Company &amp; Signatory Details
+              </Typography>
+              {isV6Mode ? (
+                <>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
+                    <TextField size="small" label="Signatory Name" fullWidth value={form.signatoryName} onChange={(e) => handleChange('signatoryName', e.target.value)} />
+                    <TextField size="small" label="Signatory Designation" fullWidth value={form.signatoryDesignation} onChange={(e) => handleChange('signatoryDesignation', e.target.value)} />
+                    <TextField size="small" label="HR Contact Email" fullWidth value={form.hrEmail} onChange={(e) => handleChange('hrEmail', e.target.value)} />
+                  </Box>
+                  <Divider sx={{ my: 1.5 }} />
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2, alignItems: 'start' }}>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Company Logo (Urbancode)
+                      </Typography>
+                      <img
+                        src={activeCompanySettings?.logoUrl || ucLogoUrl}
+                        alt="Urbancode logo"
+                        style={{ maxWidth: 140, maxHeight: 48, objectFit: 'contain', marginTop: 4 }}
+                      />
+                      {!activeCompanySettings?.logoUrl && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Default Urbancode logo active
+                        </Typography>
+                      )}
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Authorised Signature (override optional)
+                      </Typography>
+                      <input type="file" accept="image/png,image/jpeg" onChange={handleSignatureUpload} style={{ fontSize: 12, marginTop: 4, maxWidth: '100%' }} />
+                      {(signaturePreview || activeCompanySettings?.signatureUrl) && (
+                        <Box sx={{ mt: 0.5 }}>
+                          <img
+                            src={signaturePreview || activeCompanySettings.signatureUrl}
+                            alt="signature preview"
+                            style={{ maxWidth: 140, maxHeight: 48, objectFit: 'contain' }}
+                          />
+                        </Box>
+                      )}
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Company Seal (override optional)
+                      </Typography>
+                      <input type="file" accept="image/png,image/jpeg" onChange={handleSealUpload} style={{ fontSize: 12, marginTop: 4, maxWidth: '100%' }} />
+                      {(sealPreview || activeCompanySettings?.sealUrl) && (
+                        <Box sx={{ mt: 0.5 }}>
+                          <img
+                            src={sealPreview || activeCompanySettings.sealUrl}
+                            alt="seal preview"
+                            style={{ maxWidth: 80, maxHeight: 64, objectFit: 'contain' }}
+                          />
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                </>
+              ) : (
+                <>
+                  <TextField label="Founder Name" fullWidth size="small" sx={{ mb: 2 }} value={form.founderName} onChange={(e) => handleChange('founderName', e.target.value)} />
+                  <TextField label="Director Name" fullWidth size="small" sx={{ mb: 2 }} value={form.directorName} onChange={(e) => handleChange('directorName', e.target.value)} />
+                  <TextField label="Branch Head Name" fullWidth size="small" sx={{ mb: 2 }} value={form.branchHeadName} onChange={(e) => handleChange('branchHeadName', e.target.value)} />
+                  <FormControl fullWidth size="small" sx={{ mb: 2 }}>
+                    <InputLabel id="signatory-title-label">Designation</InputLabel>
+                    <Select
+                      labelId="signatory-title-label"
+                      value={form.signatoryTitle}
+                      label="Designation"
+                      onChange={(e) => handleChange('signatoryTitle', e.target.value)}
+                    >
+                      <MenuItem value="Founder">Founder</MenuItem>
+                      <MenuItem value="Director">Director</MenuItem>
+                      <MenuItem value="Branch Head">Branch Head</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <Box sx={{ mb: 1 }}>
+                    <Typography variant="subtitle2" sx={{ mb: 1 }}>Signature (upload PNG/JPG)</Typography>
+                    <input type="file" accept="image/*" onChange={handleSignatureUpload} />
+                    {signaturePreview && (
+                      <Box sx={{ mt: 1 }}>
+                        <img src={signaturePreview} alt="signature preview" style={{ maxWidth: 200, maxHeight: 80 }} />
+                      </Box>
+                    )}
+                  </Box>
+                </>
+              )}
+            </Paper>
 
-            <TextField
-              label="Director Name"
-              fullWidth
-              sx={{ mb: 2 }}
-              value={form.directorName}
-              onChange={(e) => handleChange('directorName', e.target.value)}
-            />
-
-            <TextField
-              label="Branch Head Name"
-              fullWidth
-              sx={{ mb: 2 }}
-              value={form.branchHeadName}
-              onChange={(e) => handleChange('branchHeadName', e.target.value)}
-            />
-
-            <FormControl fullWidth sx={{ mb: 2 }}>
-              <InputLabel id="signatory-title-label">Designation</InputLabel>
-              <Select
-                labelId="signatory-title-label"
-                value={form.signatoryTitle}
-                label="Designation"
-                onChange={(e) => handleChange('signatoryTitle', e.target.value)}
-              >
-                <MenuItem value="Founder">Founder</MenuItem>
-                <MenuItem value="Director">Director</MenuItem>
-                <MenuItem value="Branch Head">Branch Head</MenuItem>
-              </Select>
-            </FormControl>
-
-            {!forcedTemplate && (
-              <FormControl fullWidth sx={{ mb: 2 }}>
-                <InputLabel id="letter-template-label">Letter Template</InputLabel>
-                <Select
-                  labelId="letter-template-label"
-                  value={letterTemplate}
-                  label="Letter Template"
-                  onChange={(e) => {
-                    const key = e.target.value;
-                    const preset = LETTER_TEMPLATES[key];
-                    setLetterTemplate(key);
-                    setTitleText(preset.title);
-                    setBody(preset.body);
-                    setSecondSheetTitle(preset.secondSheetTitle || '');
-                    setSecondSheetSubtitle(preset.secondSheetSubtitle || '');
-                    setSecondSheetBody(preset.secondSheetBody || '');
-                  }}
-                >
-                  <MenuItem value="Standard">Standard (any role)</MenuItem>
-                  <MenuItem value="Employment">Employment Offer Letter (Edutech wording)</MenuItem>
-                  <MenuItem value="Consultant">Consultant Offer Letter</MenuItem>
-                </Select>
-              </FormControl>
-            )}
-
-            <TextField
-              label="Title"
-              fullWidth
-              sx={{ mb: 2 }}
-              value={titleText}
-              onChange={(e) => setTitleText(e.target.value)}
-            />
-
-            <TextField
-              label="Letter Body"
-              multiline
-              minRows={8}
-              fullWidth
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              sx={{ mb: 2 }}
-            />
-
-            {secondSheetBody ? (
+            {/* Legacy / Consultant editable letter body fields */}
+            {!isV6Mode && (
               <>
                 <TextField
-                  label="Second Sheet Title"
+                  label="Title"
                   fullWidth
                   sx={{ mb: 2 }}
-                  value={secondSheetTitle}
-                  onChange={(e) => setSecondSheetTitle(e.target.value)}
+                  value={titleText}
+                  onChange={(e) => setTitleText(e.target.value)}
                 />
-                <TextField
-                  label="Second Sheet Subtitle"
-                  fullWidth
-                  sx={{ mb: 2 }}
-                  value={secondSheetSubtitle}
-                  onChange={(e) => setSecondSheetSubtitle(e.target.value)}
-                />
-                <TextField
-                  label="Second Sheet Body (Rules & Regulations)"
-                  multiline
-                  minRows={10}
-                  fullWidth
-                  value={secondSheetBody}
-                  onChange={(e) => setSecondSheetBody(e.target.value)}
-                  sx={{ mb: 2 }}
-                />
-              </>
-            ) : null}
 
-            <Box sx={{ mb: 2 }}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>Signature (upload PNG/JPG)</Typography>
-              <input type="file" accept="image/*" onChange={handleSignatureUpload} />
-              {signaturePreview && (
-                <Box sx={{ mt: 1 }}>
-                  <img src={signaturePreview} alt="signature preview" style={{ maxWidth: 200, maxHeight: 80 }} />
-                </Box>
-              )}
-            </Box>
+                <TextField
+                  label="Letter Body"
+                  multiline
+                  minRows={8}
+                  fullWidth
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  sx={{ mb: 2 }}
+                />
+
+                {secondSheetBody ? (
+                  <>
+                    <TextField
+                      label="Second Sheet Title"
+                      fullWidth
+                      sx={{ mb: 2 }}
+                      value={secondSheetTitle}
+                      onChange={(e) => setSecondSheetTitle(e.target.value)}
+                    />
+                    <TextField
+                      label="Second Sheet Subtitle"
+                      fullWidth
+                      sx={{ mb: 2 }}
+                      value={secondSheetSubtitle}
+                      onChange={(e) => setSecondSheetSubtitle(e.target.value)}
+                    />
+                    <TextField
+                      label="Second Sheet Body (Rules & Regulations)"
+                      multiline
+                      minRows={10}
+                      fullWidth
+                      value={secondSheetBody}
+                      onChange={(e) => setSecondSheetBody(e.target.value)}
+                      sx={{ mb: 2 }}
+                    />
+                  </>
+                ) : null}
+              </>
+            )}
 
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
               <Button
@@ -1441,15 +2108,90 @@ const OfferLetters = ({
             )}
           </Box>
 
-          <Box sx={{ width: 420, minHeight: 553, border: '1px solid #eee' }}>
+          <Box
+            sx={{
+              width: { xs: '100%', md: 420 },
+              flexShrink: 0,
+              minHeight: 553,
+              border: '1px solid #eee',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {pdfMetaInfo && (
+              <Box sx={{ p: 1, bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                <Typography variant="caption" color="text.secondary">
+                  Generated PDF: <strong>{pdfMetaInfo.pageCount} pages</strong> · A4 · <strong>{pdfMetaInfo.fontUsed}</strong>
+                </Typography>
+                {pdfUrl && (
+                  <Button size="small" variant="text" onClick={() => window.open(pdfUrl, '_blank')}>
+                    Full Screen
+                  </Button>
+                )}
+              </Box>
+            )}
+            {pdfMetaInfo?.warnings?.length > 0 && (
+              <Alert severity="warning" sx={{ borderRadius: 0, py: 0 }}>
+                {pdfMetaInfo.warnings.join(' | ')}
+              </Alert>
+            )}
             {pdfUrl ? (
-              <iframe title="Preview" src={pdfUrl} width="100%" height="553px" />
+              <iframe
+                title="Offer Letter PDF Preview"
+                src={`${pdfUrl}#view=FitH&navpanes=0`}
+                width="100%"
+                height="553px"
+                style={{ border: 0 }}
+              />
             ) : (
-              <Box sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">Preview will appear here after generating.</Typography></Box>
+              <Box sx={{ p: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  Preview will appear here after generating.
+                </Typography>
+              </Box>
             )}
           </Box>
         </Box>
       )}
+
+      <OfferContentEditorDialog
+        open={contentEditorOpen}
+        onClose={() => setContentEditorOpen(false)}
+        offerData={{
+          ...form,
+          companyLegalName: form.company || activeCompanySettings?.legalName || DEFAULT_URBANCODE_COMPANY.legalName,
+          jurisdiction: activeCompanySettings?.defaultOffer?.jurisdiction || DEFAULT_URBANCODE_COMPANY.defaultOffer.jurisdiction,
+          leaveEntitlement: activeCompanySettings?.defaultOffer?.leaveEntitlement || DEFAULT_URBANCODE_COMPANY.defaultOffer.leaveEntitlement,
+          salaryCreditDay: activeCompanySettings?.defaultOffer?.salaryCreditDay || DEFAULT_URBANCODE_COMPANY.defaultOffer.salaryCreditDay,
+          pfEsiNote: activeCompanySettings?.defaultOffer?.pfEsiNote || DEFAULT_URBANCODE_COMPANY.defaultOffer.pfEsiNote,
+        }}
+        overrides={contentOverrides}
+        onApply={(nextOverrides) => {
+          setContentOverrides(nextOverrides);
+          markDirtyIfOnboarding();
+          toast.success('9-page content updated — click Generate Preview to see changes.');
+        }}
+        onReset={() => {
+          setContentOverrides(null);
+          markDirtyIfOnboarding();
+          toast.info('Reset all 9 pages back to default content.');
+        }}
+      />
+
+      <CompanySettingsDialog
+        open={settingsDialogOpen}
+        initialCompanyKey={form.companyKey}
+        onClose={() => setSettingsDialogOpen(false)}
+        onSaved={(updatedCompanies) => {
+          if (updatedCompanies) {
+            setCompanySettingsMap(updatedCompanies);
+            const active = updatedCompanies[form.companyKey];
+            if (active) {
+              applyCompanyDefaultsToForm(active, { forceOverwrite: false });
+            }
+          }
+        }}
+      />
     </Container>
   );
 };

@@ -22,6 +22,7 @@ import {
   FiEye,
   FiTrash2,
   FiAlertCircle,
+  FiRepeat,
 } from "react-icons/fi";
 
 import { API_ENDPOINTS, logoutUser } from "../../utils/api";
@@ -888,6 +889,12 @@ const remainingWorkingDays = Math.max(0, totalWorkingDays - presentDays);
           <span className="att-quick-icon orange"><FiFileText /></span>
           <span className="att-quick-label">Apply Leave</span>
         </button>
+        {user?.compOffEnabled === true && (
+          <button type="button" className="att-quick-btn" onClick={() => navigate("/comp-off")}>
+            <span className="att-quick-icon teal"><FiRepeat /></span>
+            <span className="att-quick-label">Comp Off</span>
+          </button>
+        )}
         <button type="button" className="att-quick-btn" onClick={() => navigate("/profile")}>
           <span className="att-quick-icon green"><FiUser /></span>
           <span className="att-quick-label">My Profile</span>

@@ -47,6 +47,7 @@ const menuItems = [
     tone: 'orange',
     subItems: [
       { label: 'Leave Records', path: '/leave-requests' },
+      { label: 'Comp Off Requests', path: '/comp-off-requests' },
       { label: 'Late comments', path: '/comments' },
     ],
   },

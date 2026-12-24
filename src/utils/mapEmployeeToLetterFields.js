@@ -109,29 +109,56 @@ export const mapEmployeeToLetterFields = (user) => {
   const company = user.company || primary.company || '';
   const department = user.department || primary.department || '';
   const designation = user.position || primary.position || '';
+  const fullName = String(user.name || '').trim();
+  const firstName = fullName ? fullName.split(/\s+/)[0] : '';
+
+  const cityFromBranch = (() => {
+    const b = String(workLocationBranch || branch || '').toLowerCase();
+    if (b.includes('tirunel')) return 'Tirunelveli';
+    if (b.includes('chennai') || b.includes('pallikar') || b.includes('velach')) {
+      return 'Chennai';
+    }
+    return '';
+  })();
+
+  const companyKey = (() => {
+    const c = String(company || '').toLowerCase();
+    if (c.includes('jobzenter') || c === 'jz') return 'jobzenter';
+    if (c.includes('urbancode') || c === 'uc') return 'urbancode';
+    return '';
+  })();
 
   return {
-    candidateName: user.name || '',
-    studentName: user.name || '',
+    candidateName: fullName,
+    firstName,
+    studentName: fullName,
     email: user.email || '',
     phone: user.phone || '',
     designation,
     department,
     company,
+    companyKey,
     salary:
       user.salary === 0 || user.salary
+        ? String(user.salary)
+        : '',
+    annualCtc:
+      user.salary && Number(user.salary) > 0
         ? String(user.salary)
         : '',
     addressLine1,
     addressLine2,
     address: addressLine1,
     location: user.city || user.location || workLocationBranch || branch || '',
+    workLocationCity: user.city || cityFromBranch || '',
     country: user.country || (addressLine1 || addressLine2 || branch ? 'India' : ''),
     collegeName: user.collegeName || user.college || user.qualification || '',
     joiningDate: sliceDate(user.dateOfJoining),
     relievingDate: sliceDate(user.dateOfRelieving),
     startDate: sliceDate(user.dateOfJoining),
     endDate: sliceDate(user.dateOfRelieving),
+    employmentType: user.employmentType || '',
+    reportingManager: user.reportingManager || '',
     probationPeriod: user.probationPeriod != null ? String(user.probationPeriod) : '',
     workingHours: user.workingHours != null ? String(user.workingHours) : '',
     noticePeriod: user.noticePeriod != null ? String(user.noticePeriod) : '',

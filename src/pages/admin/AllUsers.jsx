@@ -188,6 +188,49 @@ const AllUsers = () => {
     }
   };
 
+  const handleToggleCompOff = async (e, user) => {
+    if (e) e.stopPropagation();
+    if (!user?._id || user.role !== 'employee') return;
+
+    const nextEnabled = user.compOffEnabled !== true;
+    const actionLabel = nextEnabled ? 'enable' : 'disable';
+
+    const confirmed = await confirmToast({
+      title: `${nextEnabled ? 'Enable' : 'Disable'} Comp Off access?`,
+      text: `Comp Off access will be ${actionLabel}d for ${user.name} (${user.employeeId || 'no ID'}).`,
+      confirmText: nextEnabled ? 'Enable' : 'Disable',
+      tone: nextEnabled ? 'success' : 'danger',
+    });
+
+    if (!confirmed) return;
+
+    try {
+      setUpdating(true);
+      await axios.patch(
+        API_ENDPOINTS.updateCompOffAccess(user._id),
+        { compOffEnabled: nextEnabled },
+        { headers: getAuthHeaders() }
+      );
+      setUsers((prev) => {
+        const next = prev.map((u) =>
+          u._id === user._id ? { ...u, compOffEnabled: nextEnabled } : u
+        );
+        _cachedUsers = next;
+        return next;
+      });
+      toast.success(`Comp Off access ${actionLabel}d for ${user.name}.`);
+    } catch (error) {
+      console.error('Failed to update Comp Off access:', error);
+      const apiMsg =
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        error.response?.data?.msg;
+      toast.error(`Error: ${apiMsg || 'Could not update Comp Off access.'}`);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const handleDeleteUser = async (user) => {
     if (!user?._id) return;
 
@@ -505,7 +548,8 @@ const AllUsers = () => {
               <th style={{ width: '22%' }}>Name</th>
               <th style={{ width: '12%' }}>Branch</th>
               <th style={{ width: '14%' }}>Dept</th>
-              <th style={{ width: '18%' }}>Role</th>
+              <th style={{ width: '16%' }}>Role</th>
+              <th style={{ width: '10%' }}>Comp Off</th>
               <th className="uc-users-status-col">Status</th>
               <th className="uc-users-actions-cell" />
             </tr>
@@ -552,6 +596,36 @@ const AllUsers = () => {
                 <td title={getPrimaryWork(user).position || user.position}>
                     {getPrimaryWork(user).position || user.position || '-'}
                     {getUserWorks(user).length > 1 && ` +${getUserWorks(user).length - 1}`}
+                </td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  {user.role === 'employee' ? (
+                    <button
+                      type="button"
+                      disabled={updating}
+                      onClick={(e) => handleToggleCompOff(e, user)}
+                      title={
+                        user.compOffEnabled === true
+                          ? 'Comp Off enabled — click to disable'
+                          : 'Comp Off disabled — click to enable'
+                      }
+                      style={{
+                        border: '1px solid',
+                        borderColor: user.compOffEnabled === true ? '#99f6e4' : '#e5e7eb',
+                        background: user.compOffEnabled === true ? '#f0fdfa' : '#f9fafb',
+                        color: user.compOffEnabled === true ? '#0f766e' : '#6b7280',
+                        borderRadius: '999px',
+                        padding: '0.2rem 0.6rem',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        cursor: updating ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {user.compOffEnabled === true ? 'Enabled' : 'Disabled'}
+                    </button>
+                  ) : (
+                    <span style={{ color: '#9ca3af' }}>—</span>
+                  )}
                 </td>
                 <td className="uc-users-status-cell">
                   <span className={`uc-status-badge${user.isActive ? ' is-active' : ' is-inactive'}`}>
@@ -626,6 +700,20 @@ const AllUsers = () => {
             >
               {menuUser.isActive ? 'Disable' : 'Enable'}
             </button>
+            {menuUser.role === 'employee' && (
+              <button
+                type="button"
+                className="uc-dropdown-item"
+                disabled={updating}
+                style={{ color: menuUser.compOffEnabled === true ? '#b45309' : '#0f766e' }}
+                onClick={(e) => {
+                  closeActionMenu();
+                  handleToggleCompOff(e, menuUser);
+                }}
+              >
+                {menuUser.compOffEnabled === true ? 'Disable Comp Off' : 'Enable Comp Off'}
+              </button>
+            )}
             {isAttendanceLockedUser(menuUser) && (
               <button
                 type="button"

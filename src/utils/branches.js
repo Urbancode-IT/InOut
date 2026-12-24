@@ -72,6 +72,9 @@ export const buildUserUpdatePayload = (form) => {
     },
     isActive: synced.isActive !== false,
     skipAttendanceReminders: synced.skipAttendanceReminders === true,
+    ...(synced.compOffEnabled !== undefined
+      ? { compOffEnabled: synced.compOffEnabled === true }
+      : {}),
     adminComments: synced.adminComments || '',
     employeeId: synced.employeeId || '',
     empGrade: synced.empGrade || '',

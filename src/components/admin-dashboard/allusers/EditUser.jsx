@@ -28,6 +28,7 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
     works: [emptyWork()],
     isActive: true,
     skipAttendanceReminders: false,
+    compOffEnabled: false,
     adminComments: '',
     employeeId: '',
     branch: '',
@@ -119,6 +120,7 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
           bankDetails: data.bankDetails || {},
           isActive: data.isActive ?? false,
           skipAttendanceReminders: data.skipAttendanceReminders === true,
+          compOffEnabled: data.compOffEnabled === true,
           branch: extractBranchFromUser(data),
         });
       })
@@ -603,6 +605,33 @@ const EditUser = ({ userId, onClose, onUpdated, pageMode = false }) => {
               <input type="text" name="upiId" value={form.bankDetails.upiId || ''} onChange={handleBankChange} placeholder="UPI ID" />
             </div>
           </div>
+
+          {(!form.role || form.role === 'employee') && (
+            <div className="uc-form-section">
+              <h3 style={{ margin: '0 0 0.75rem', fontSize: '1rem', fontWeight: 600 }}>Permissions</h3>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.6rem',
+                  cursor: 'pointer',
+                  fontWeight: 500,
+                  fontSize: '0.92rem',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  name="compOffEnabled"
+                  checked={form.compOffEnabled === true}
+                  onChange={handleChange}
+                />
+                Enable Comp Off access for this employee
+              </label>
+              <p className="uc-form-hint" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
+                Independent per employee. Enabling Comp Off here does not affect any other employee.
+              </p>
+            </div>
+          )}
 
           <div className="uc-form-section">
             <div className="uc-form-section-head">

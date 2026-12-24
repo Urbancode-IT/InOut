@@ -19,10 +19,12 @@ import Attendance from './pages/admin/Attendance';
 import Reports from './pages/admin/Reports';
 import CommentsPage from './pages/admin/Comments';
 import LeaveRequestsAdmin from './pages/admin/LeaveRequests';
+import CompOffRequestsAdmin from './pages/admin/CompOffRequests';
 
 
 import AttendancePage from './pages/employee/AttendancePage';
 import Leave from './pages/employee/ApplyLeaveForm';
+import CompOffPage from './pages/employee/CompOffPage';
 import EditUser from './components/EditUser';
 import AddUser from './pages/admin/AddUser';
 import AllUsers from './pages/admin/AllUsers';
@@ -90,6 +92,7 @@ function App() {
         <Route path="/attendance" element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
         <Route path="/attendance/:userId" element={<AttendancePage />} />
         <Route path="/apply-leave" element={<ProtectedRoute><Leave /></ProtectedRoute>} />
+        <Route path="/comp-off" element={<ProtectedRoute><CompOffPage /></ProtectedRoute>} />
         <Route path="/task-manager" element={<TaskManagerPage />} />
         <Route path="/profile" element={<ProtectedRoute><ProfileCard /></ProtectedRoute>} />
         <Route path="/employee-settings" element={<ProtectedRoute><EmployeeSettings /></ProtectedRoute>} />
@@ -121,6 +124,7 @@ function App() {
           <Route path="/holidays" element={<Holidays />} />
           <Route path="/payslip" element={<PayslipGenerator />} />
           <Route path="/leave-requests" element={<LeaveRequestsAdmin />} />
+          <Route path="/comp-off-requests" element={<CompOffRequestsAdmin />} />
           <Route path="/admin-profile" element={<AdminProfile />} />
           <Route path="/settings" element={<AdminSettings />} />
           <Route path="/coming-soon/*" element={<ComingSoon/>}/>

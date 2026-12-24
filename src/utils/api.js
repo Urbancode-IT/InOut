@@ -32,6 +32,7 @@ export const API_ENDPOINTS = {
   updateUser: (userId) => `${BASE_URL}/users/${userId}`,
   deleteUser: (userId) => `${BASE_URL}/users/${userId}`,
   updateSalary: (userId) => `${BASE_URL}/users/${userId}/salary`,
+  updateCompOffAccess: (userId) => `${BASE_URL}/users/${userId}/comp-off`,
   getSchedules: `${BASE_URL}/schedules`,
   putUserSchedule: (userId) => `${BASE_URL}/schedules/${userId}`,
   getAllUsers: `${BASE_URL}/employeesAttendance`,
@@ -65,6 +66,10 @@ export const API_ENDPOINTS = {
   getRecentDashboardLogs:`${BASE_URL}/api/admin/recent-dashboard`,
   getAdminLetters: `${BASE_URL}/api/admin/letters`,
   downloadAdminLetter: `${BASE_URL}/api/admin/letters/download`,
+  companySettings: `${BASE_URL}/api/admin/company-settings`,
+  uploadCompanyAsset: `${BASE_URL}/api/admin/company-settings/upload-asset`,
+  companyAssetProxy: (url) =>
+    `${BASE_URL}/api/admin/company-settings/asset-proxy?url=${encodeURIComponent(url)}`,
   sendDocumentEmail: `${BASE_URL}/api/admin/send-document-email`,
 
   // -----------------
@@ -94,6 +99,15 @@ export const API_ENDPOINTS = {
   getAllLeaves: `${BASE_URL}/api/leaves/all`,
   updateLeaveStatus: (id) => `${BASE_URL}/api/leaves/${id}`,
   deleteLeaveRequest: (id) => `${BASE_URL}/api/leaves/${id}`,
+
+  // -----------------
+  // Comp Off Management (per-employee permission gated)
+  // -----------------
+  submitCompOff: `${BASE_URL}/api/comp-off`,
+  getMyCompOff: `${BASE_URL}/api/comp-off/me`,
+  getAllCompOff: `${BASE_URL}/api/comp-off/all`,
+  updateCompOffStatus: (id) => `${BASE_URL}/api/comp-off/${id}`,
+  deleteCompOff: (id) => `${BASE_URL}/api/comp-off/${id}`,
 
   // -----------------
   // Holidays
